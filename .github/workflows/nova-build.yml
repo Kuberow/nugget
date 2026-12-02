@@ -1,4 +1,4 @@
-name: Build NOVA BIOS
+name: Build and release NOVA BIOS
 
 on:
   push:
@@ -15,7 +15,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build-nova:
@@ -34,16 +34,28 @@ jobs:
       - name: Build NOVA OpenBIOS
         run: make -C openbios -j2 OPENBIOS_SHELL=shello all
 
-      - name: Verify BIOS output
+      - name: Verify and name BIOS output
         run: |
           test -s openbios/openbios.bin
           file openbios/openbios.bin
-          ls -lh openbios/openbios.bin
+          cp openbios/openbios.bin NOVA-BIOS.bin
+          ls -lh NOVA-BIOS.bin
 
-      - name: Upload NOVA BIOS
+      - name: Upload build artifact
         uses: actions/upload-artifact@v4
         with:
-          name: NOVA-OpenBIOS
-          path: openbios/openbios.bin
+          name: NOVA-BIOS
+          path: NOVA-BIOS.bin
           if-no-files-found: error
           retention-days: 14
+
+      - name: Publish downloadable GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: nova-build-${{ github.run_number }}
+          name: NOVA BIOS build ${{ github.run_number }}
+          target_commitish: ${{ github.sha }}
+          prerelease: true
+          make_latest: false
+          generate_release_notes: true
+          files: NOVA-BIOS.bin
