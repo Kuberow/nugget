@@ -475,7 +475,7 @@ void MainScene::render() {
     Matrix3D rz,rx,ry,transform;
     const unsigned tick=m_frameCounter;
     generateRotationMatrix3D(&rz,dcToAngle(int32_t((tick*3)&2047)),Axis::Z,g_shell.m_trig);
-    generateRotationMatrix3D(&rx,dcToAngle(int32_t(260+((tick*2)&255)),Axis::X,g_shell.m_trig);
+    generateRotationMatrix3D(&rx,dcToAngle(int32_t(260+((tick*2)&255))),Axis::X,g_shell.m_trig);
     generateRotationMatrix3D(&ry,dcToAngle(int32_t((tick*2)&2047)),Axis::Y,g_shell.m_trig);
     multiplyMatrix3D(&rx,&ry,&transform);
     multiplyMatrix3D(&transform,&rz,&transform);
