@@ -4,7 +4,7 @@ TYPE = ps-exe
 SRCS = \
 crt0.s \
 ../modplayer/modplayer.c \
-blip.o \
+nova_theme.o \
 cdcheck.cpp \
 fixedmath.cpp \
 hull.cpp \
@@ -28,7 +28,7 @@ include ../psyqo/psyqo.mk
 
 # Same music as the C shell, so it reuses that copy. objcopy runs from the
 # file's own directory so the symbol stays _binary_blip_hit_start.
-blip.o: ../shell/blip.hit
+nova_theme.o: nova_theme.mod
 	cd $(dir $<) && $(PREFIX)-objcopy -I binary --set-section-alignment .data=4 --rename-section .data=.rodata,alloc,load,readonly,data,contents -O $(FORMAT) -B mips $(notdir $<) $(CURDIR)/$@
 
 # OpenBIOS embeds the shell as a raw image it copies to 0x80030000 and calls.
