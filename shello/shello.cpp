@@ -44,6 +44,8 @@ SOFTWARE.
 #include "common/syscalls/syscalls.h"
 #include "psyqo/application.hh"
 #include "psyqo/fragments.hh"
+#include "psyqo/font.hh"
+#include "psyqo/simplepad.hh"
 #include "psyqo/gpu.hh"
 #include "psyqo/ordering-table.hh"
 #include "psyqo/primitives/lines.hh"
@@ -84,6 +86,9 @@ class Shell final : public psyqo::Application {
     psyqo::Trig<24> m_trig;
     Sound m_sound;
     CDChecker m_checker;
+    psyqo::Font<> m_font;
+    psyqo::SimplePad m_input;
+    bool m_inputInitialized = false;
     unsigned m_fps = 60;
     struct JmpBuf m_exitJmpBuf;
 };
@@ -169,6 +174,10 @@ class MainScene final : public psyqo::Scene {
     int m_bootFrames = 0;
     bool m_wasError = false;
     bool m_wasSuccess = false;
+    bool m_menuVisible = false;
+    unsigned m_menuEntry = 0;
+    unsigned m_menuPage = 0;
+    bool m_menuNotice = false;
 
     // --- lerp engine -------------------------------------------------------
     // The original keyframes colours and rotation speeds with a tiny lerp
@@ -209,6 +218,7 @@ class MainScene final : public psyqo::Scene {
     void calculateFrame();
     void facesSort(unsigned *faces, int count);
     void render();
+    void renderMenu();
 };
 
 Shell g_shell;
@@ -247,6 +257,11 @@ void Shell::prepare() {
 }
 
 void Shell::createScene() {
+    if (!m_inputInitialized) {
+        m_font.uploadSystemFont(gpu());
+        m_input.initialize();
+        m_inputInitialized = true;
+    }
     pushScene(&g_mainScene);
     m_checker.start();
 }
@@ -272,6 +287,30 @@ void Shell::requestBoot() {
 }
 
 void MainScene::start(StartReason reason) {
+    g_shell.m_input.setOnEvent([this](const psyqo::SimplePad::Event &event) {
+        if (event.pad != psyqo::SimplePad::Pad::Pad1 || event.type != psyqo::SimplePad::Event::ButtonReleased) return;
+        if (event.button == psyqo::SimplePad::Button::Circle && g_shell.m_menuPage != 0) {
+            g_shell.m_menuPage = 0;
+            return;
+        }
+        if (g_shell.m_menuPage != 0) return;
+        if (event.button == psyqo::SimplePad::Button::Up) {
+            g_shell.m_menuEntry = (g_shell.m_menuEntry + 3) % 4;
+        } else if (event.button == psyqo::SimplePad::Button::Down) {
+            g_shell.m_menuEntry = (g_shell.m_menuEntry + 1) % 4;
+        } else if (event.button == psyqo::SimplePad::Button::Cross || event.button == psyqo::SimplePad::Button::Start) {
+            if (g_shell.m_menuEntry == 0) {
+                if (g_shell.m_checker.isSuccess()) {
+                    g_shell.m_menuVisible = false;
+                    // A bootable disc is shown as ready; the user chooses GAMES to boot it.
+                } else {
+                    g_shell.m_menuNotice = true;
+                }
+            } else {
+                g_shell.m_menuPage = g_shell.m_menuEntry;
+            }
+        }
+    });
     m_quarterSecLerpSpeed = 4 * ONE_I / g_shell.m_fps;
     m_bg = m_fg = m_blackCol = c_black;
     initLerps();
@@ -446,6 +485,50 @@ void MainScene::facesSort(unsigned *faces, int count) {
     }
 }
 
+void MainScene::renderMenu() {
+    auto &gpu = g_shell.gpu();
+    auto &font = g_shell.m_font;
+    constexpr psyqo::Color bg = {{.r = 3, .g = 8, .b = 20}};
+    constexpr psyqo::Color cyan = {{.r = 70, .g = 205, .b = 255}};
+    constexpr psyqo::Color dim = {{.r = 105, .g = 130, .b = 155}};
+    constexpr psyqo::Color white = {{.r = 225, .g = 238, .b = 250}};
+    constexpr psyqo::Color amber = {{.r = 255, .g = 180, .b = 70}};
+    gpu.clear(bg);
+    font.print(gpu, "N O V A", {{.x = 34, .y = 34}}, cyan);
+    font.print(gpu, "PLAYSTATION SYSTEM", {{.x = 36, .y = 58}}, dim);
+    font.print(gpu, "--------------------------------", {{.x = 32, .y = 88}}, dim);
+    if (g_shell.m_menuPage == 0) {
+        font.print(gpu, "SYSTEM MENU", {{.x = 38, .y = 112}}, white);
+        const char *items[4] = {"GAMES", "MEMORY CARD", "CD PLAYER", "SETTINGS"};
+        for (unsigned i = 0; i < 4; ++i) {
+            auto color = (i == g_shell.m_menuEntry) ? cyan : white;
+            if (i == g_shell.m_menuEntry) font.print(gpu, ">", {{.x = 42, .y = int16_t(158 + i * 32)}}, amber);
+            font.print(gpu, items[i], {{.x = 62, .y = int16_t(158 + i * 32)}}, color);
+        }
+        font.print(gpu, g_shell.m_checker.isSuccess() ? "PLAYSTATION DISC READY" : (g_shell.m_checker.isError() ? "NO BOOTABLE DISC" : "CHECKING DISC..."), {{.x = 38, .y = 318}}, g_shell.m_checker.isSuccess() ? cyan : amber);
+        if (g_shell.m_menuNotice) font.print(gpu, "INSERT A GAME DISC FIRST", {{.x = 38, .y = 346}}, amber);
+        font.print(gpu, "D-PAD: SELECT     X: CONFIRM", {{.x = 38, .y = 414}}, dim);
+    } else {
+        const char *titles[4] = {"", "MEMORY CARD", "CD PLAYER", "SETTINGS"};
+        font.print(gpu, titles[g_shell.m_menuPage], {{.x = 38, .y = 118}}, cyan);
+        if (g_shell.m_menuPage == 1) {
+            font.print(gpu, "MEMORY CARD BROWSER", {{.x = 38, .y = 166}}, white);
+            font.print(gpu, "CARD SLOT 1: NOT SCANNED", {{.x = 38, .y = 198}}, dim);
+            font.print(gpu, "CARD SLOT 2: NOT SCANNED", {{.x = 38, .y = 230}}, dim);
+            font.print(gpu, "CARD MANAGEMENT IS IN DEVELOPMENT", {{.x = 38, .y = 286}}, amber);
+        } else if (g_shell.m_menuPage == 2) {
+            font.print(gpu, "AUDIO CD PLAYER", {{.x = 38, .y = 166}}, white);
+            font.print(gpu, "NO AUDIO DISC STATUS AVAILABLE", {{.x = 38, .y = 198}}, dim);
+            font.print(gpu, "CD AUDIO PLAYBACK IS IN DEVELOPMENT", {{.x = 38, .y = 254}}, amber);
+        } else {
+            font.print(gpu, "VIDEO: AUTO (REGION DETECTED)", {{.x = 38, .y = 166}}, white);
+            font.print(gpu, "SHELL: NOVA", {{.x = 38, .y = 198}}, white);
+            font.print(gpu, "MORE OPTIONS COMING LATER", {{.x = 38, .y = 254}}, amber);
+        }
+        font.print(gpu, "CIRCLE: BACK", {{.x = 38, .y = 414}}, dim);
+    }
+}
+
 void MainScene::render() {
     unsigned fps = g_shell.m_fps;
     int parity = g_shell.gpu().getParity();
@@ -516,6 +599,7 @@ void MainScene::render() {
 
 void MainScene::frame() {
     unsigned fps = g_shell.m_fps;
+    if (!g_shell.m_menuVisible && m_frameCounter >= fps * 2 && !m_scheduleBoot) g_shell.m_menuVisible = true;
 
     // Boot sequence: success sting + spin-up, then outro, then fade to black,
     // then hand control back to the BIOS by longjmping out of run().
@@ -557,7 +641,8 @@ void MainScene::frame() {
         startLerp(LERP_TO_IDLE);
     }
 
-    render();
+    if (g_shell.m_menuVisible) renderMenu();
+    else render();
 }
 
 int main() {
