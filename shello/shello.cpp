@@ -90,6 +90,14 @@ class Shell final : public psyqo::Application {
     psyqo::SimplePad m_input;
     bool m_inputInitialized = false;
     unsigned m_fps = 60;
+
+    // NOVA system-menu state is owned by Shell because both the input
+    // callback and MainScene renderer access it through g_shell.
+    bool m_menuVisible = false;
+    unsigned m_menuEntry = 0;
+    unsigned m_menuPage = 0;
+    bool m_menuNotice = false;
+
     struct JmpBuf m_exitJmpBuf;
 };
 
@@ -174,10 +182,6 @@ class MainScene final : public psyqo::Scene {
     int m_bootFrames = 0;
     bool m_wasError = false;
     bool m_wasSuccess = false;
-    bool m_menuVisible = false;
-    unsigned m_menuEntry = 0;
-    unsigned m_menuPage = 0;
-    bool m_menuNotice = false;
 
     // --- lerp engine -------------------------------------------------------
     // The original keyframes colours and rotation speeds with a tiny lerp
