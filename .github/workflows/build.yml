@@ -2,8 +2,9 @@ name: Build
 
 on:
   push:
-    branches: [ main ]
+    branches: [ main, playstation-graffiti ]
   pull_request:
+  workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -32,6 +33,14 @@ jobs:
 
       - name: OpenBIOS
         run: make -C openbios -j2 all
+
+      - name: Upload custom OpenBIOS
+        uses: actions/upload-artifact@v4
+        with:
+          name: openbios-playstation-graffiti
+          path: openbios/openbios.bin
+          if-no-files-found: error
+          retention-days: 30
 
       - name: Monitor
         run: |
