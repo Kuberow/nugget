@@ -126,8 +126,8 @@ class MainScene final : public psyqo::Scene {
     // --- colours -----------------------------------------------------------
     static constexpr psyqo::Color c_black = {{.r = 0, .g = 0, .b = 0}};
     static constexpr psyqo::Color c_white = {{.r = 255, .g = 255, .b = 255}};
-    static constexpr psyqo::Color c_bgIdle = {{.r = 0, .g = 64, .b = 91}};
-    static constexpr psyqo::Color c_fgIdle = {{.r = 156, .g = 220, .b = 218}};
+    static constexpr psyqo::Color c_bgIdle = {{.r = 3, .g = 8, .b = 20}};
+    static constexpr psyqo::Color c_fgIdle = {{.r = 70, .g = 205, .b = 255}};
     static constexpr psyqo::Color c_bgError = {{.r = 60, .g = 18, .b = 0}};
     static constexpr psyqo::Color c_fgError = {{.r = 220, .g = 156, .b = 156}};
     static constexpr psyqo::Color c_bgSuccess = {{.r = 36, .g = 91, .b = 0}};
@@ -302,7 +302,7 @@ void MainScene::start(StartReason reason) {
             if (g_shell.m_menuEntry == 0) {
                 if (g_shell.m_checker.isSuccess()) {
                     g_shell.m_menuVisible = false;
-                    // A bootable disc is shown as ready; the user chooses GAMES to boot it.
+                    m_scheduleBoot = 1;
                 } else {
                     g_shell.m_menuNotice = true;
                 }
@@ -631,7 +631,7 @@ void MainScene::frame() {
     } else if (isSuccess && !m_wasSuccess) {
         m_wasSuccess = true;
         if (!g_shell.m_checker.isAudio()) {
-            m_scheduleBoot = 1;
+            // A bootable disc is shown as ready; the user chooses GAMES to boot it.
         } else {
             // todo: play audio cd
         }
