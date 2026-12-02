@@ -531,8 +531,10 @@ void MainScene::render() {
     for (unsigned i = 0; i < visibleStrokes; ++i) {
         auto &line = m_logoFrags[parity][i];
         line.primitive.setColor(m_fg);
-        line.primitive.pointA = {{.x = int16_t(258 + logoLines[i][0]), .y = int16_t(392 + logoLines[i][1])}};
-        line.primitive.pointB = {{.x = int16_t(258 + logoLines[i][2]), .y = int16_t(392 + logoLines[i][3])}};
+        line.primitive.pointA.x = int16_t(258 + logoLines[i][0]);
+        line.primitive.pointA.y = int16_t(392 + logoLines[i][1]);
+        line.primitive.pointB.x = int16_t(258 + logoLines[i][2]);
+        line.primitive.pointB.y = int16_t(392 + logoLines[i][3]);
         ot.insert(line, 0);
     }
 
