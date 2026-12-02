@@ -26,8 +26,8 @@ endif
 
 include ../psyqo/psyqo.mk
 
-# Same music as the C shell, so it reuses that copy. objcopy runs from the
-# file's own directory so the symbol stays _binary_blip_hit_start.
+# NOVA's original ProTracker module is embedded directly into the shell. objcopy runs from the
+# file's own directory so the symbol stays _binary_nova_theme_mod_start.
 nova_theme.o: nova_theme.mod
 	cd $(dir $<) && $(PREFIX)-objcopy -I binary --set-section-alignment .data=4 --rename-section .data=.rodata,alloc,load,readonly,data,contents -O $(FORMAT) -B mips $(notdir $<) $(CURDIR)/$@
 

@@ -32,14 +32,14 @@ extern "C" {
 #include "modplayer/modplayer.h"
 }
 
-// The blip.hit module, embedded into the binary via objcopy.
+// The NOVA tracker module module, embedded into the binary via objcopy.
 extern "C" const struct MODFileFormat _binary_nova_theme_mod_start;
 
 namespace shello {
 
 void Sound::init(psyqo::GPU &gpu) {
-    MOD_Load(&_binary_blip_hit_start);
-    // blip.hit's samples are stored at 2/3 of the rate the song was written for.
+    MOD_Load(&_binary_nova_theme_mod_start);
+    // NOVA tracker module's samples are stored at 2/3 of the rate the song was written for.
     MOD_SampleRateScale = 4096;
     // Poll the module on its own cadence. MOD_hblanks is the number of HBlanks
     // between ticks; the module may change it, so we re-read it every poll.
