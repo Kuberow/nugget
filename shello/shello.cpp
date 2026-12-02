@@ -201,7 +201,7 @@ class MainScene final : public psyqo::Scene {
     psyqo::OrderingTable<OT_SIZE> m_ots[2];
     psyqo::Fragments::SimpleFragment<psyqo::Prim::FastFill> m_clear[2];
     psyqo::Fragments::SimpleFragment<psyqo::Prim::Quad> m_faceFrags[2][6];
-    psyqo::Fragments::SimpleFragment<psyqo::Prim::Line> m_lineFrags[2][8];
+    psyqo::Fragments::SimpleFragment<psyqo::Prim::Line> m_lineFrags[2][96];
 
     void initLerps();
     void startLerp(LerpId id);
@@ -447,69 +447,101 @@ void MainScene::facesSort(unsigned *faces, int count) {
 }
 
 void MainScene::render() {
-    unsigned fps = g_shell.m_fps;
-    int parity = g_shell.gpu().getParity();
-    auto &ot = m_ots[parity];
-    auto &clear = m_clear[parity];
-
-    // Clear is the first link of the chain; geometry is inserted into the
-    // ordering table and chained after it. Higher OT z draws first.
-    g_shell.gpu().getNextClear(clear.primitive, m_bg);
+    // Extruded PlayStation monogram with a rotating 3D body and hand-tagged
+    // graffiti strokes. The original boot/disc-detection lifecycle is intact.
+    static constexpr Vec3 points[] = {
+        {.x=-1.05,.y=-1.25,.z=0}, {.x=-1.05,.y=1.20,.z=0},
+        {.x=-0.05,.y=1.20,.z=0}, {.x=0.48,.y=0.92,.z=0},
+        {.x=0.48,.y=0.48,.z=0}, {.x=-0.05,.y=0.20,.z=0},
+        {.x=-1.05,.y=0.20,.z=0},
+        {.x=0.88,.y=0.05,.z=0}, {.x=0.42,.y=-0.28,.z=0},
+        {.x=-0.30,.y=-0.25,.z=0}, {.x=-0.66,.y=-0.55,.z=0},
+        {.x=-0.52,.y=-0.98,.z=0}, {.x=0.12,.y=-1.18,.z=0},
+        {.x=0.80,.y=-0.94,.z=0}, {.x=0.98,.y=-0.62,.z=0}
+    };
+    static constexpr unsigned short edges[][2] = {
+        {0,1},{1,2},{2,3},{3,4},{4,5},{5,6},
+        {7,8},{8,9},{9,10},{10,11},{11,12},{12,13},{13,14},
+        {0,7},{2,7},{6,9},{5,8}
+    };
+    constexpr unsigned pointCount=sizeof(points)/sizeof(points[0]);
+    constexpr unsigned edgeCount=sizeof(edges)/sizeof(edges[0]);
+    const int parity=g_shell.gpu().getParity();
+    auto &ot=m_ots[parity];
+    auto &clear=m_clear[parity];
+    g_shell.gpu().getNextClear(clear.primitive,{{.r=7,.g=7,.b=13}});
     g_shell.gpu().chain(clear);
 
-    int hull = m_hull;
-    if (hull) {
-        unsigned counter = m_hullFrame++;
-        unsigned p = counter * 256 * 3 / (2 * fps);
-        psyqo::Color c = lerp(m_fg, m_bg, p);
-        Fixed s = lerp(Fixed(1.0), Fixed(1.75), fixedRaw(int32_t(counter * ONE_I * 3 / (2 * fps))));
-        Matrix3D m;
-        m.vs[0].x = s;
-        m.vs[0].y = fixedRaw(0);
-        m.vs[1].x = fixedRaw(0);
-        m.vs[1].y = s;
-        psyqo::Vertex ve[8];
-        for (int i = 0; i < hull; i++) {
-            Vec2 p2 = m_v[i + 8];
-            matrixVertexMul2D(&m, &p2);
-            ve[i] = project(p2);
-        }
-        // Closed loop of line segments (the original streamed one polyline; the
-        // rendered result is identical). Inserted at a high z so it draws behind
-        // the cube faces.
-        for (int i = 0; i < hull; i++) {
-            auto &lf = m_lineFrags[parity][i];
-            lf.primitive.setColor(c);
-            lf.primitive.pointA = ve[i];
-            lf.primitive.pointB = ve[(i + 1) % hull];
-            ot.insert(lf, 25 - i);
-        }
-        if (counter >= 40) m_hull = 0;
+    Matrix3D rz,rx,ry,transform;
+    const unsigned tick=m_frameCounter;
+    generateRotationMatrix3D(&rz,dcToAngle(int32_t((tick*3)&2047)),Axis::Z,g_shell.m_trig);
+    generateRotationMatrix3D(&rx,dcToAngle(int32_t(260+((tick*2)&255)),Axis::X,g_shell.m_trig);
+    generateRotationMatrix3D(&ry,dcToAngle(int32_t((tick*2)&2047)),Axis::Y,g_shell.m_trig);
+    multiplyMatrix3D(&rx,&ry,&transform);
+    multiplyMatrix3D(&transform,&rz,&transform);
+
+    Vec2 front[pointCount],back[pointCount];
+    for(unsigned i=0;i<pointCount;i++){
+        Vec3 v=points[i],vf,vb;
+        v.z=fixedRaw(-int32_t(0.18*ONE_I));
+        matrixVertexMul3D(&transform,&v,&vf);
+        v.z=fixedRaw(int32_t(0.18*ONE_I));
+        matrixVertexMul3D(&transform,&v,&vb);
+        Fixed focal(12.0),one(1.0);
+        Fixed df=focal/(focal+one-vf.z),db=focal/(focal+one-vb.z);
+        front[i].x=vf.x*df; front[i].y=vf.y*df;
+        back[i].x=vb.x*db; back[i].y=vb.y*db;
     }
 
-    unsigned faces[6];
-    unsigned count = 0;
-    Fixed zero(0.0);
-    for (unsigned i = 0; i < 6; i++) {
-        if (m_n[i] <= zero) continue;
-        faces[count++] = i;
+    unsigned slot=0;
+    auto line=[&](psyqo::Vertex a,psyqo::Vertex b,psyqo::Color c,int z){
+        if(slot>=96)return;
+        auto &frag=m_lineFrags[parity][slot++];
+        frag.primitive.setColor(c);
+        frag.primitive.pointA=a;
+        frag.primitive.pointB=b;
+        ot.insert(frag,z);
+    };
+    const psyqo::Color orange={{.r=255,.g=105,.b=24}};
+    const psyqo::Color blue={{.r=35,.g=185,.b=255}};
+    const psyqo::Color white={{.r=235,.g=235,.b=225}};
+    const psyqo::Color pink={{.r=255,.g=35,.b=115}};
+    const psyqo::Color shadow={{.r=30,.g=30,.b=45}};
+
+    // Extruded side walls and rear silhouette.
+    for(unsigned i=0;i<edgeCount;i++){
+        unsigned a=edges[i][0],b=edges[i][1];
+        line(project(front[a]),project(back[a]),shadow,22);
+        line(project(back[a]),project(back[b]),shadow,22);
     }
-    facesSort(faces, count);
-    // faces[] is sorted back-to-front. Higher z draws first, so the backmost
-    // face takes the highest z among the faces (all below the hull's range).
-    for (unsigned i = 0; i < count; i++) {
-        unsigned f = faces[i];
-        unsigned p = m_n[f].raw() >> 16;
-        psyqo::Color c = lerp(m_blackCol, m_fg, p);
-        auto &qf = m_faceFrags[parity][i];
-        qf.primitive.setColor(c);
-        qf.primitive.setPointA(project(m_v[c_modelQuads[f][0]]));
-        qf.primitive.setPointB(project(m_v[c_modelQuads[f][1]]));
-        qf.primitive.setPointC(project(m_v[c_modelQuads[f][3]]));
-        qf.primitive.setPointD(project(m_v[c_modelQuads[f][2]]));
-        qf.primitive.setOpaque();
-        ot.insert(qf, 10 - i);
+    // Orange P and electric-blue S.
+    for(unsigned i=0;i<edgeCount;i++){
+        unsigned a=edges[i][0],b=edges[i][1];
+        line(project(front[a]),project(front[b]),i<6?orange:blue,12);
     }
+
+    auto p=[](int x,int y)->psyqo::Vertex{psyqo::Vertex v;v.x=x;v.y=y;return v;};
+    // Marker slash, tags, paint flicks and a rough underline.
+    line(p(190,105),p(420,355),pink,5);
+    line(p(198,98),p(428,348),white,4);
+    line(p(220,365),p(445,330),blue,4);
+    line(p(235,374),p(450,344),blue,4);
+    line(p(170,155),p(205,125),pink,4);
+    line(p(445,145),p(478,118),orange,4);
+    line(p(465,165),p(488,150),orange,4);
+    line(p(150,300),p(177,286),white,4);
+    line(p(475,285),p(500,300),pink,4);
+    line(p(160,220),p(178,235),blue,4);
+    line(p(455,220),p(480,205),blue,4);
+    // Drips and angular scratches.
+    line(p(270,374),p(265,405),pink,3);
+    line(p(265,405),p(271,412),pink,3);
+    line(p(350,361),p(347,390),orange,3);
+    line(p(347,390),p(354,397),orange,3);
+    line(p(205,170),p(188,180),white,3);
+    line(p(188,180),p(197,193),white,3);
+    line(p(430,260),p(448,250),pink,3);
+    line(p(448,250),p(440,267),pink,3);
 
     g_shell.gpu().chain(ot);
 }
