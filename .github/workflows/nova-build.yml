@@ -1,0 +1,49 @@
+name: Build NOVA BIOS
+
+on:
+  push:
+    branches: [ nova ]
+    paths:
+      - 'openbios/**'
+      - 'shello/**'
+      - 'common/**'
+      - 'common.mk'
+      - 'cpe.ld'
+      - 'Makefile'
+      - '.gitmodules'
+      - '.github/workflows/nova-build.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-nova:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    container: ghcr.io/grumpycoders/pcsx-redux-build:latest
+
+    steps:
+      - name: Check out NOVA branch and submodules
+        uses: actions/checkout@v4
+        with:
+          ref: nova
+          submodules: recursive
+          set-safe-directory: true
+
+      - name: Build NOVA OpenBIOS
+        run: make -C openbios -j2 OPENBIOS_SHELL=shello all
+
+      - name: Verify BIOS output
+        run: |
+          test -s openbios/openbios.bin
+          file openbios/openbios.bin
+          ls -lh openbios/openbios.bin
+
+      - name: Upload NOVA BIOS
+        uses: actions/upload-artifact@v4
+        with:
+          name: NOVA-OpenBIOS
+          path: openbios/openbios.bin
+          if-no-files-found: error
+          retention-days: 14
