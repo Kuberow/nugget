@@ -208,7 +208,7 @@ class MainScene final : public psyqo::Scene {
     psyqo::Fragments::SimpleFragment<psyqo::Prim::Line> m_logoFrags[2][12];
     // NOVA's own procedural orbital/energy geometry: three independent rings,
     // 32 segments each. No stock cube or convex-hull renderer is used.
-    psyqo::Fragments::SimpleFragment<psyqo::Prim::Line> m_novaFrags[2][108];
+    psyqo::Fragments::SimpleFragment<psyqo::Prim::Line> m_novaFrags[2][120];
 
     void initLerps();
     void startLerp(LerpId id);
@@ -410,7 +410,6 @@ void MainScene::render() {
     const unsigned frame = m_frameCounter;
     const unsigned fps = g_shell.m_fps;
     const unsigned reveal = frame < fps ? frame : fps;
-    const int pulse = 112 + int((g_shell.m_trig.sin(dcToAngle(int((frame * 13) & 2047))).raw() * 20) >> 24);
     const psyqo::Color cyan = m_fg;
     const psyqo::Color dim = lerp(m_bg, cyan, 88);
     unsigned n = 0;
@@ -430,8 +429,8 @@ void MainScene::render() {
             const int x = int((cs.raw() * radius) >> 24);
             const int sy = int((sn.raw() * radius) >> 24);
             int y = sy;
-            if (ring == 1) y = (sy * tilt) / 100 + int((cs.raw() * radius * 42) >> 24) / 100;
-            if (ring == 2) y = (sy * tilt) / 100 - int((cs.raw() * radius * 58) >> 24) / 100;
+            if (ring == 1) y = (sy * tilt) / 100 + (int((cs.raw() * radius) >> 24) * 42) / 100;
+            if (ring == 2) y = (sy * tilt) / 100 - (int((cs.raw() * radius) >> 24) * 58) / 100;
             // A mild perspective breathing effect sells depth without relying
             // on unsupported GPU features.
             const int zoom = 100 + int((sn.raw() * 7) >> 24);
