@@ -32,14 +32,14 @@ extern "C" {
 #include "modplayer/modplayer.h"
 }
 
-// The NOVA tracker module module, embedded into the binary via objcopy.
+// The original NOVA ProTracker module, embedded into the binary via objcopy.
 extern "C" const struct MODFileFormat _binary_nova_theme_mod_start;
 
 namespace shello {
 
 void Sound::init(psyqo::GPU &gpu) {
     MOD_Load(&_binary_nova_theme_mod_start);
-    // NOVA tracker module's samples are stored at 2/3 of the rate the song was written for.
+    // The generated samples use the standard ProTracker playback rate.
     MOD_SampleRateScale = 4096;
     // Poll the module on its own cadence. MOD_hblanks is the number of HBlanks
     // between ticks; the module may change it, so we re-read it every poll.
