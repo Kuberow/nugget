@@ -206,6 +206,9 @@ class MainScene final : public psyqo::Scene {
     // Twelve vector strokes form the custom NOVA wordmark. They are revealed
     // progressively over the spinning emblem during the boot animation.
     psyqo::Fragments::SimpleFragment<psyqo::Prim::Line> m_logoFrags[2][12];
+    // NOVA's own procedural orbital/energy geometry: three independent rings,
+    // 32 segments each. No stock cube or convex-hull renderer is used.
+    psyqo::Fragments::SimpleFragment<psyqo::Prim::Line> m_novaFrags[2][108];
 
     void initLerps();
     void startLerp(LerpId id);
@@ -376,69 +379,10 @@ void MainScene::applyLerps() {
 }
 
 void MainScene::calculateFrame() {
-    unsigned counter = m_frameCounter++;
-    unsigned fps = g_shell.m_fps;
-    if (counter == fps) m_phase = 1;
-    int phase = m_phase;
-    if ((counter + 4 * fps) % (5 * fps) == 1) {
-        m_hullFrame = 0;
-        m_hull = convexHull(m_v, 8);
-        g_shell.m_sound.schedulePing();
-    }
-    Matrix3D transform;
-    if (phase == 0) {
-        uint32_t angle = DC_2PI - lerp<uint32_t>(0, DC_PI2 + DC_PI4, counter * 256 / fps);
-        Fixed scale = lerp(Fixed(1.58), Fixed(1.0), fixedRaw(int32_t(counter * ONE_I / fps)));
-        generateRotationMatrix3D(&transform, dcToAngle(angle), Axis::Z, g_shell.m_trig);
-        scaleMatrix3D(&transform, scale);
-    } else {
-        generateRotationMatrix3D(&transform, phaseToAngle(m_zRot), Axis::Z, g_shell.m_trig);
-        Matrix3D rot;
-        generateRotationMatrix3D(&rot, phaseToAngle(m_xRot), Axis::X, g_shell.m_trig);
-        multiplyMatrix3D(&transform, &rot, &transform);
-        generateRotationMatrix3D(&rot, phaseToAngle(m_yRot), Axis::Y, g_shell.m_trig);
-        multiplyMatrix3D(&transform, &rot, &transform);
-        scaleMatrix3D(&transform, m_scale);
-        m_xRot += m_xRotSpeed;
-        m_yRot += m_yRotSpeed;
-        m_zRot += m_zRotSpeed;
-        m_xRotSpeed += m_xRotAccel;
-        m_yRotSpeed += m_yRotAccel;
-        m_zRotSpeed += m_zRotAccel;
-        Fixed one(1.0);
-        Fixed zero(0.0);
-        while (m_xRot >= one) m_xRot -= one;
-        while (m_yRot >= one) m_yRot -= one;
-        while (m_zRot >= one) m_zRot -= one;
-        while (m_xRot < zero) m_xRot += one;
-        while (m_yRot < zero) m_yRot += one;
-        while (m_zRot < zero) m_zRot += one;
-    }
-
-    Fixed F = Fixed(12.0);
-    Fixed one(1.0);
-    for (unsigned i = 0; i < 8; i++) {
-        Vec3 out;
-        matrixVertexMul3D(&transform, &c_modelVertices[i], &out);
-        if (phase == 0) {
-            m_v[i].x = out.x;
-            m_v[i].y = out.y;
-        } else {
-            Fixed d = F / (F + one - out.z);
-            m_v[i].x = out.x * d;
-            m_v[i].y = out.y * d;
-        }
-    }
-    if (phase == 0) {
-        m_n[0] = one;
-        for (unsigned i = 1; i < 6; i++) {
-            m_n[i] = -one;
-        }
-    } else {
-        for (unsigned i = 0; i < 6; i++) {
-            m_n[i] = matrixVertexMul3Dz(&transform, &c_modelNormals[i]);
-        }
-    }
+    // The animation is generated directly from the PS1 trig table. The
+    // original OpenBIOS cube model, face normals, and convex hull are unused.
+    ++m_frameCounter;
+    if (m_frameCounter >= g_shell.m_fps) m_phase = 1;
 }
 
 void MainScene::facesSort(unsigned *faces, int count) {
@@ -454,87 +398,104 @@ void MainScene::facesSort(unsigned *faces, int count) {
 }
 
 void MainScene::render() {
-    unsigned fps = g_shell.m_fps;
-    int parity = g_shell.gpu().getParity();
+    const unsigned parity = g_shell.gpu().getParity();
     auto &ot = m_ots[parity];
     auto &clear = m_clear[parity];
-
-    // Clear is the first link of the chain; geometry is inserted into the
-    // ordering table and chained after it. Higher OT z draws first.
     g_shell.gpu().getNextClear(clear.primitive, m_bg);
     g_shell.gpu().chain(clear);
 
-    int hull = m_hull;
-    if (hull) {
-        unsigned counter = m_hullFrame++;
-        unsigned p = counter * 256 * 3 / (2 * fps);
-        psyqo::Color c = lerp(m_fg, m_bg, p);
-        Fixed s = lerp(Fixed(1.0), Fixed(1.75), fixedRaw(int32_t(counter * ONE_I * 3 / (2 * fps))));
-        Matrix3D m;
-        m.vs[0].x = s;
-        m.vs[0].y = fixedRaw(0);
-        m.vs[1].x = fixedRaw(0);
-        m.vs[1].y = s;
-        psyqo::Vertex ve[8];
-        for (int i = 0; i < hull; i++) {
-            Vec2 p2 = m_v[i + 8];
-            matrixVertexMul2D(&m, &p2);
-            ve[i] = project(p2);
+    // NOVA: a new three-dimensional orbital mechanism, built from animated
+    // elliptical paths. Every point is calculated with the PS1's fixed-point
+    // trig table and every segment is a native GPU line primitive.
+    const unsigned frame = m_frameCounter;
+    const unsigned fps = g_shell.m_fps;
+    const unsigned reveal = frame < fps ? frame : fps;
+    const int pulse = 112 + int((g_shell.m_trig.sin(dcToAngle(int((frame * 13) & 2047))).raw() * 20) >> 24);
+    const psyqo::Color cyan = m_fg;
+    const psyqo::Color dim = lerp(m_bg, cyan, 88);
+    unsigned n = 0;
+
+    // Three tilted orbital planes rotate at different rates. The changing
+    // radii and tilt make a layered kinetic sculpture rather than a rotating
+    // stock primitive.
+    for (unsigned ring = 0; ring < 3; ++ring) {
+        const int radius = int(66 + ring * 22);
+        const int tilt = int(28 + ring * 18);
+        const int phase = int((frame * (ring == 0 ? 9 : ring == 1 ? -6 : 4) + ring * 410) & 2047);
+        psyqo::Vertex points[33];
+        for (unsigned i = 0; i <= 32; ++i) {
+            const int angle = int((i * 64 + phase) & 2047);
+            const Fixed sn = g_shell.m_trig.sin(dcToAngle(angle));
+            const Fixed cs = g_shell.m_trig.cos(dcToAngle(angle));
+            const int x = int((cs.raw() * radius) >> 24);
+            const int sy = int((sn.raw() * radius) >> 24);
+            int y = sy;
+            if (ring == 1) y = (sy * tilt) / 100 + int((cs.raw() * radius * 42) >> 24) / 100;
+            if (ring == 2) y = (sy * tilt) / 100 - int((cs.raw() * radius * 58) >> 24) / 100;
+            // A mild perspective breathing effect sells depth without relying
+            // on unsupported GPU features.
+            const int zoom = 100 + int((sn.raw() * 7) >> 24);
+            points[i].x = int16_t(320 + (x * zoom) / 100);
+            points[i].y = int16_t(240 + (y * zoom) / 100);
         }
-        // Closed loop of line segments (the original streamed one polyline; the
-        // rendered result is identical). Inserted at a high z so it draws behind
-        // the cube faces.
-        for (int i = 0; i < hull; i++) {
-            auto &lf = m_lineFrags[parity][i];
-            lf.primitive.setColor(c);
-            lf.primitive.pointA = ve[i];
-            lf.primitive.pointB = ve[(i + 1) % hull];
-            ot.insert(lf, 25 - i);
+        for (unsigned i = 0; i < 32; ++i) {
+            auto &line = m_novaFrags[parity][n++];
+            line.primitive.setColor(ring == 1 ? cyan : dim);
+            line.primitive.pointA = points[i];
+            line.primitive.pointB = points[i + 1];
+            ot.insert(line, 12 + ring);
         }
-        if (counter >= 40) m_hull = 0;
     }
 
-    unsigned faces[6];
-    unsigned count = 0;
-    Fixed zero(0.0);
-    for (unsigned i = 0; i < 6; i++) {
-        if (m_n[i] <= zero) continue;
-        faces[count++] = i;
-    }
-    facesSort(faces, count);
-    // faces[] is sorted back-to-front. Higher z draws first, so the backmost
-    // face takes the highest z among the faces (all below the hull's range).
-    for (unsigned i = 0; i < count; i++) {
-        unsigned f = faces[i];
-        unsigned p = m_n[f].raw() >> 16;
-        psyqo::Color c = lerp(m_blackCol, m_fg, p);
-        auto &qf = m_faceFrags[parity][i];
-        qf.primitive.setColor(c);
-        qf.primitive.setPointA(project(m_v[c_modelQuads[f][0]]));
-        qf.primitive.setPointB(project(m_v[c_modelQuads[f][1]]));
-        qf.primitive.setPointC(project(m_v[c_modelQuads[f][3]]));
-        qf.primitive.setPointD(project(m_v[c_modelQuads[f][2]]));
-        qf.primitive.setOpaque();
-        ot.insert(qf, 10 - i);
+    // Central twelve-point energy lattice. The six crossing axes fold inward
+    // during the reveal, then orbit around the core.
+    const int core = 22 + int((g_shell.m_trig.sin(dcToAngle(int((frame * 11) & 2047))).raw() * 8) >> 24);
+    for (unsigned i = 0; i < 12; ++i) {
+        const int angle = int((i * 171 + frame * 5) & 2047);
+        const Fixed sn = g_shell.m_trig.sin(dcToAngle(angle));
+        const Fixed cs = g_shell.m_trig.cos(dcToAngle(angle));
+        const int x = int((cs.raw() * core) >> 24);
+        const int y = int((sn.raw() * core) >> 24);
+        auto &line = m_novaFrags[parity][n++];
+        line.primitive.setColor(i & 1 ? cyan : c_white);
+        line.primitive.pointA = {int16_t(320 - x), int16_t(240 - y)};
+        line.primitive.pointB = {int16_t(320 + x), int16_t(240 + y)};
+        ot.insert(line, 2);
     }
 
-    // Draw the NOVA wordmark as actual PS1 line primitives, not a menu/font
-    // overlay. The strokes reveal from left to right during the first second.
+    // Fine radial rays flare outward as the logo assembles. Their lengths
+    // settle after the first second, leaving the orbital emblem in motion.
+    for (unsigned i = 0; i < 8; ++i) {
+        const int angle = int((i * 256 + frame * 3) & 2047);
+        const Fixed sn = g_shell.m_trig.sin(dcToAngle(angle));
+        const Fixed cs = g_shell.m_trig.cos(dcToAngle(angle));
+        const int inner = 108;
+        const int outer = inner + int(reveal * 34 / fps);
+        auto &line = m_novaFrags[parity][n++];
+        line.primitive.setColor(dim);
+        line.primitive.pointA = {int16_t(320 + ((cs.raw() * inner) >> 24)),
+                                 int16_t(240 + ((sn.raw() * inner) >> 24))};
+        line.primitive.pointB = {int16_t(320 + ((cs.raw() * outer) >> 24)),
+                                 int16_t(240 + ((sn.raw() * outer) >> 24))};
+        ot.insert(line, 20);
+    }
+
+    // NOVA wordmark, drawn as native PS1 line primitives and revealed only
+    // after the central energy lattice has formed.
     static constexpr int16_t logoLines[12][4] = {
         {0, 0, 0, 36}, {0, 0, 22, 36}, {22, 0, 22, 36},
         {34, 0, 56, 0}, {56, 0, 56, 36}, {56, 36, 34, 36}, {34, 36, 34, 0},
         {68, 0, 79, 36}, {79, 36, 90, 0},
         {102, 36, 108, 0}, {108, 0, 124, 36}, {106, 24, 120, 24},
     };
-    unsigned revealFrame = m_frameCounter > fps / 2 ? m_frameCounter - fps / 2 : 0;
-    unsigned visibleStrokes = revealFrame >= fps / 2 ? 12 : revealFrame * 12 / (fps / 2);
+    const unsigned logoStart = fps * 3 / 4;
+    const unsigned logoElapsed = frame > logoStart ? frame - logoStart : 0;
+    const unsigned visibleStrokes = logoElapsed >= fps / 2 ? 12 : logoElapsed * 12 / (fps / 2 ? fps / 2 : 1);
     for (unsigned i = 0; i < visibleStrokes; ++i) {
         auto &line = m_logoFrags[parity][i];
-        line.primitive.setColor(m_fg);
-        line.primitive.pointA.x = int16_t(258 + logoLines[i][0]);
-        line.primitive.pointA.y = int16_t(392 + logoLines[i][1]);
-        line.primitive.pointB.x = int16_t(258 + logoLines[i][2]);
-        line.primitive.pointB.y = int16_t(392 + logoLines[i][3]);
+        line.primitive.setColor(c_white);
+        line.primitive.pointA = {int16_t(258 + logoLines[i][0]), int16_t(174 + logoLines[i][1])};
+        line.primitive.pointB = {int16_t(258 + logoLines[i][2]), int16_t(174 + logoLines[i][3])};
         ot.insert(line, 0);
     }
 
