@@ -125,8 +125,9 @@ class MainScene final : public psyqo::Scene {
     static constexpr psyqo::Color c_fgIdle = {{.r = 70, .g = 205, .b = 255}};
     static constexpr psyqo::Color c_bgError = {{.r = 60, .g = 18, .b = 0}};
     static constexpr psyqo::Color c_fgError = {{.r = 220, .g = 156, .b = 156}};
-    static constexpr psyqo::Color c_bgSuccess = {{.r = 36, .g = 91, .b = 0}};
-    static constexpr psyqo::Color c_fgSuccess = {{.r = 152, .g = 224, .b = 155}};
+    // NOVA's completed-logo palette stays in the midnight-blue / ice-cyan range.
+    static constexpr psyqo::Color c_bgSuccess = {{.r = 3, .g = 8, .b = 20}};
+    static constexpr psyqo::Color c_fgSuccess = {{.r = 190, .g = 238, .b = 255}};
 
     // --- rotation speeds ---------------------------------------------------
     static constexpr Fixed c_xRotSpeedIdle = fixedRaw(3 * ONE_I / (2 * DC_2PI));
@@ -202,6 +203,9 @@ class MainScene final : public psyqo::Scene {
     psyqo::Fragments::SimpleFragment<psyqo::Prim::FastFill> m_clear[2];
     psyqo::Fragments::SimpleFragment<psyqo::Prim::Quad> m_faceFrags[2][6];
     psyqo::Fragments::SimpleFragment<psyqo::Prim::Line> m_lineFrags[2][8];
+    // Twelve vector strokes form the custom NOVA wordmark. They are revealed
+    // progressively over the spinning emblem during the boot animation.
+    psyqo::Fragments::SimpleFragment<psyqo::Prim::Line> m_logoFrags[2][12];
 
     void initLerps();
     void startLerp(LerpId id);
@@ -512,6 +516,24 @@ void MainScene::render() {
         qf.primitive.setPointD(project(m_v[c_modelQuads[f][2]]));
         qf.primitive.setOpaque();
         ot.insert(qf, 10 - i);
+    }
+
+    // Draw the NOVA wordmark as actual PS1 line primitives, not a menu/font
+    // overlay. The strokes reveal from left to right during the first second.
+    static constexpr int16_t logoLines[12][4] = {
+        {0, 0, 0, 36}, {0, 0, 22, 36}, {22, 0, 22, 36},
+        {34, 0, 56, 0}, {56, 0, 56, 36}, {56, 36, 34, 36}, {34, 36, 34, 0},
+        {68, 0, 79, 36}, {79, 36, 90, 0},
+        {102, 36, 108, 0}, {108, 0, 124, 36}, {106, 24, 120, 24},
+    };
+    unsigned revealFrame = m_frameCounter > fps / 2 ? m_frameCounter - fps / 2 : 0;
+    unsigned visibleStrokes = revealFrame >= fps / 2 ? 12 : revealFrame * 12 / (fps / 2);
+    for (unsigned i = 0; i < visibleStrokes; ++i) {
+        auto &line = m_logoFrags[parity][i];
+        line.primitive.setColor(m_fg);
+        line.primitive.pointA = {{.x = int16_t(258 + logoLines[i][0]), .y = int16_t(392 + logoLines[i][1])}};
+        line.primitive.pointB = {{.x = int16_t(258 + logoLines[i][2]), .y = int16_t(392 + logoLines[i][3])}};
+        ot.insert(line, 0);
     }
 
     g_shell.gpu().chain(ot);
